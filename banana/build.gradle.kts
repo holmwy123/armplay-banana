@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 Hokkaido contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Banana Native (https://git.eden-emu.dev/Wick3dPhant0m/BananaNative, MIT) built into Hokkaido. Its Android
+// Banana Native (https://git.eden-emu.dev/Wick3dPhant0m/BananaNative) built into ArmPlay, packaged the way Hokkaido (GPL-3.0) does it.
+// ARMPLAY: BuildConfig.APPLICATION_ID is ArmPlay's. (Original header follows.) Banana Native built into Hokkaido. Its Android
 // sources come from upstream/ (tools/android/sync_bananative.sh copies them and applies patches/); its
 // native libraries and assets come from the matching release APK (UPSTREAM.txt),
 // so Hokkaido's build needs none of Banana Native's own toolchain. -PbananaApk=<file> (or BANANA_APK)
@@ -22,7 +23,7 @@ val upstream: Map<String, String> = file("UPSTREAM.txt").readLines()
 
 android {
     namespace = "dev.nxnative.android"
-    compileSdk = 36
+    compileSdk = 35
 
     defaultConfig {
         minSdk = 33
@@ -40,13 +41,13 @@ android {
     // BuildConfig.APPLICATION_ID is Hokkaido's application ID (LogProvider's authority).
     buildTypes {
         getByName("release") {
-            buildConfigField("String", "APPLICATION_ID", "\"dev.lichii.android\"")
+            buildConfigField("String", "APPLICATION_ID", "\"com.armplay\"")
         }
         create("relWithDebInfo") {
-            buildConfigField("String", "APPLICATION_ID", "\"dev.lichii.android.relWithDebInfo\"")
+            buildConfigField("String", "APPLICATION_ID", "\"com.armplay\"")
         }
         getByName("debug") {
-            buildConfigField("String", "APPLICATION_ID", "\"dev.lichii.android.debug\"")
+            buildConfigField("String", "APPLICATION_ID", "\"com.armplay.debug\"")
         }
     }
 
@@ -97,6 +98,7 @@ val extractBananaRelease = tasks.register("extractBananaRelease") {
     val url = upstream.getValue("apk_url")
     val expected = upstream.getValue("apk_sha256")
     inputs.property("apk_sha256", expected)
+    inputs.property("armplay_skip_hook_impl", "2")
     inputs.property("native_libs", nativeLibs.orElse(""))   // (a build without them extracts the release's again)
     nativeLibs.orNull?.let { inputs.files(fileTree(it) { include("*.so") }) }
     outputs.dir(generatedDir)
@@ -134,7 +136,7 @@ val extractBananaRelease = tasks.register("extractBananaRelease") {
             for (entry in zip.entries()) {
                 if (entry.isDirectory) continue
                 val target = when {
-                    entry.name.startsWith("lib/arm64-v8a/") && entry.name.endsWith(".so") ->
+                    entry.name.startsWith("lib/arm64-v8a/") && entry.name.endsWith(".so") && !entry.name.endsWith("/libhook_impl.so") && !entry.name.endsWith("/libmain_hook.so") ->          // (ArmPlay: ps4host ships the same-named GPU driver loader; one copy only)
                         File(out, "jni/arm64-v8a/" + entry.name.substringAfterLast('/'))
                     // all of them: the packer's, the log digest's, the fonts and the Advanced table (OoT's live sliders)
                     entry.name.startsWith("assets/") -> File(out, entry.name)

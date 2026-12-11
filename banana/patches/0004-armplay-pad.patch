@@ -1,0 +1,23 @@
+--- a/main/java/dev/nxnative/android/GameActivity.java	2026-12-11 01:35:31.978387502 +0000
++++ b/main/java/dev/nxnative/android/GameActivity.java	2026-12-11 01:53:15.967460400 +0000
+@@ -130,6 +130,11 @@
+         // The on-screen controls take every touch and pass it to the host, which tells controls from touchscreen fingers
+         controls = new TouchControls(this, Native.hasInput());
+         root.addView(controls, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
++        // ArmPlay's own touch controls (ArmPlayHook) over the picture, in place of the controls above, which stay switched off
++        if (ArmPlayHook.on()) {
++            View armplayPad = ArmPlayHook.create(this, () -> { if (panel != null) panel.open(); });
++            if (armplayPad != null) root.addView(armplayPad, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
++        }
+         // The build tag: an overlay item, on by default (fpsTick follows the switches); bold, flush in the top-left corner
+         tag = overlayText(Gravity.TOP | Gravity.START, 1f);
+         tag.setText(Prefs.buildTag(this));
+@@ -182,7 +187,7 @@
+         if (!HokkaidoInGame.on()) root.addView(handle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.END | Gravity.TOP));
+         // Auto with a gamepad connected, or Off: the handle goes with the controls (Back or a gamepad's Home button opens the menu, and the panel from it)
+         controls.onSwitch = v -> updateHandle(v);
+-        controls.setMode(TouchControls.mode(this, id));
++        controls.setMode(ArmPlayHook.on() ? TouchControls.MODE_OFF : TouchControls.mode(this, id));
+         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> handle.setTranslationY((b - t) * 0.3f - 70 * dp));
+         // Paused (pause(): the in-game panel's Pause, or the screen coming back with pause-on-return on): the game is suspended until a tap, or A / Start on a gamepad.
+         // Under the panel and its handle, so Stop stays reachable
