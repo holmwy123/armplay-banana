@@ -1,0 +1,3 @@
+repo = https://git.eden-emu.dev/Wick3dPhant0m/BananaNative
+tag = v0.3.55-preview
+commit = 98a9d0b419b640292b6bf050d9ee3538c33f3b35
