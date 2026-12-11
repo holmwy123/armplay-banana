@@ -1,0 +1,35 @@
+name: Import Banana Native source
+# Copies Banana Native's source at a pinned release into this repository (the first time, and when the pin is raised),
+# so ArmPlay can change it and build its own native libraries. The upstream project's licences and credit stay with it.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Banana Native release tag
+        default: v0.3.55-preview
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch upstream
+        run: |
+          git clone https://git.eden-emu.dev/Wick3dPhant0m/BananaNative /tmp/bn
+          git -C /tmp/bn checkout "${{ inputs.tag }}"
+          echo "repo = https://git.eden-emu.dev/Wick3dPhant0m/BananaNative" > /tmp/UPSTREAM.txt
+          echo "tag = ${{ inputs.tag }}" >> /tmp/UPSTREAM.txt
+          echo "commit = $(git -C /tmp/bn rev-parse HEAD)" >> /tmp/UPSTREAM.txt
+          du -sh /tmp/bn --exclude=.git
+      - name: Copy it in (keeping this repository's own files)
+        run: |
+          rsync -a --exclude='.git' --exclude='.github' --exclude='ARMPLAY.md' /tmp/bn/ ./
+          cp /tmp/UPSTREAM.txt ./ARMPLAY-UPSTREAM.txt
+      - name: Commit
+        run: |
+          git config user.name "armplay-bot"
+          git config user.email "armplay-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Import Banana Native ${{ inputs.tag }}" || echo "nothing to commit"
+          git push origin HEAD:main
