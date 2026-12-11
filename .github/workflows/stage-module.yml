@@ -1,0 +1,34 @@
+name: Stage the ArmPlay module
+# Builds the Android library module that ArmPlay embeds (Banana Native's Android sources with Hokkaido's patches, plus the
+# bridge classes Hokkaido wrote) into the orphan branch module-out, from where it is copied into ArmPlay's own project.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hokkaido's module
+        run: git clone --depth 1 -b nx2 https://github.com/pavelgajdo/Hokkaido /tmp/hk
+      - name: Assemble
+        run: |
+          M=/tmp/out/banana
+          mkdir -p $M/upstream
+          cp -r /tmp/hk/src/android/banana/{build.gradle.kts,buildconfig.txt,consumer-rules.pro,UPSTREAM.txt,patches,src} $M/
+          S=android/app/src
+          mkdir -p $M/upstream/main && cp -r $S/main/java $S/main/res $S/main/AndroidManifest.xml $M/upstream/main/
+          cp -r $S/ondevice $M/upstream/ondevice
+          cp -r $S/variant-play $M/upstream/variant-play
+          for p in $M/patches/*.patch; do echo "patch $p"; patch -d $M/upstream -p1 --no-backup-if-mismatch < $p; done
+          cp /tmp/hk/LICENSE* /tmp/out/ 2>/dev/null || true
+          ls $M $M/patches $M/src/main/java/dev/nxnative/android
+          du -sh $M
+      - name: Push to module-out
+        run: |
+          cd /tmp/out
+          git init -q -b module-out
+          git config user.name armplay-bot; git config user.email armplay-bot@users.noreply.github.com
+          git add -A; git commit -q -m "ArmPlay Banana module (from ${{ github.sha }})"
+          git push -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git module-out
