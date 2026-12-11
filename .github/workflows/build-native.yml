@@ -1,0 +1,69 @@
+name: Build native libraries
+
+# Builds Banana Native's native host libraries from this repository's source (android/host, dm/host, dm/gfx) instead of taking them from the release APK:
+# libnxhost.so, libnxlaunch.so, libnxprofile_<title ID>.so (one per game), libnxadreno.so (and the two hook libraries). Publishes them as the release "native-latest"
+# (native-libs.zip) for ArmPlay's :banana module. The pack-side libraries (CPython, the shader translator) are built by android/ondevice, not here yet.
+on:
+  workflow_dispatch:
+    inputs:
+      games:
+        description: "Title IDs, comma separated (empty: the list in android/app/gradle.properties)"
+        required: false
+        default: ""
+      lsfg:
+        description: "Lossless Scaling frame generation (GPL-3.0-or-later) ON or OFF"
+        required: false
+        default: "ON"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Android NDK and CMake
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1" >/dev/null
+          echo "NDK=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "CMAKE=$SDK/cmake/3.22.1/bin/cmake" >> "$GITHUB_ENV"
+          echo "NINJA=$SDK/cmake/3.22.1/bin/ninja" >> "$GITHUB_ENV"
+      - name: Games
+        id: games
+        run: |
+          G="${{ github.event.inputs.games }}"
+          if [ -z "$G" ]; then G=$(grep '^nxGames=' android/app/gradle.properties | cut -d= -f2); fi
+          echo "list=$G" >> "$GITHUB_OUTPUT"
+          echo "Games: $G"
+      - name: Configure
+        run: |
+          "$CMAKE" -S android/app/src/main/cpp -B build -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 \
+            -DCMAKE_BUILD_TYPE=Release -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+            -DNX_GAMES="${{ steps.games.outputs.list }}" -DNX_COMMON=ON -DNX_LSFG="${{ github.event.inputs.lsfg || 'ON' }}"
+      - name: Build
+        run: |
+          T="nxhost nxlaunch nxadreno hook_impl main_hook"
+          for g in $(echo "${{ steps.games.outputs.list }}" | tr ',' ' '); do T="$T nxprofile_$g"; done
+          "$CMAKE" --build build --target $T -j 3
+      - name: Collect
+        run: |
+          mkdir -p out && find build -name '*.so' \( -name 'libnxhost.so' -o -name 'libnxlaunch.so' -o -name 'libnxprofile_*.so' -o -name 'libnxadreno.so' -o -name 'libhook_impl.so' -o -name 'libmain_hook.so' \) -exec cp {} out/ \;
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded out/*.so
+          ls -la out
+          (cd out && zip -9 ../native-libs.zip *.so)
+          echo "commit: $(git rev-parse HEAD)  games: ${{ steps.games.outputs.list }}  lsfg: ${{ github.event.inputs.lsfg || 'ON' }}  ndk: 28.2.13676358" > BUILD.txt
+          zip -j native-libs.zip BUILD.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete native-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create native-latest native-libs.zip --prerelease --title "Native libraries" --notes "Built from this repository by build-native.yml. See BUILD.txt in the zip."
