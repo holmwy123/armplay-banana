@@ -1,0 +1,48 @@
+name: Build pack libraries
+
+# The on-device packer's native side (android/ondevice/build.sh: CPython, libnxpack, libzbicdec, libcra; the shader translator libdmsh_xlate and
+# SPIRV-Tools' validator) built from this repository's source. Published as the release "native-pack-latest" (pack-libs.zip) for ArmPlay's :banana module.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Tools
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsh ninja-build cmake clang lld libssl-dev zlib1g-dev
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" >/dev/null
+          echo "ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          python3 --version; dotnet --version
+      - name: Build
+        run: |
+          zsh android/ondevice/build.sh "$RUNNER_TEMP/pack" all
+      - name: Collect
+        run: |
+          S="$RUNNER_TEMP/pack/stage"
+          mkdir -p out && cp "$S"/lib/*.so out/
+          ls -la out
+          (cd out && zip -9 ../pack-libs.zip *.so)
+          echo "commit: $(git rev-parse HEAD)  ndk: 28.2.13676358" > BUILD.txt
+          zip -j pack-libs.zip BUILD.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete native-pack-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create native-pack-latest pack-libs.zip --prerelease --title "Pack libraries" --notes "Built from this repository by build-pack.yml."
